@@ -235,3 +235,4 @@ def test_l2_degraded_mode_and_gates_without_api_key(tmp_path: Path, monkeypatch)
         assert len(ov_body["overrides"]) == 1
         assert any(a["event"] == "OVERRIDE" for a in ov_body["audit"])
 
+

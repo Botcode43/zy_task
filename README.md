@@ -85,6 +85,10 @@ Session username (trusted) + raw message (untrusted)
 - `GET /api/audit` — Recent audit trail.
 - `GET /api/health` — Degraded status, quarantined KB IDs, directory users, and usage summary.
 
+### Dashboard Screenshot
+
+![IT Helpdesk AI Dashboard](docs/dashboard.png)
+
 ---
 
 ## Assumptions
