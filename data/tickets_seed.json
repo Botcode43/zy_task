@@ -1,0 +1,12 @@
+[
+  {
+    "number": "INC-1042",
+    "idempotency_key": "seed-rahul.m-email-outlook-1042",
+    "user": "rahul.m",
+    "category": "Email > Outlook",
+    "priority": "Medium",
+    "summary": "Outlook not syncing",
+    "status": "Open",
+    "days_ago": 1
+  }
+]

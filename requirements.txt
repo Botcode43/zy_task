@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+pydantic
+pyyaml
+qdrant-client
+fastembed
+rank-bm25
+google-genai
+python-dotenv
+jinja2
+pytest
+httpx

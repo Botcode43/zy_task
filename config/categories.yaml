@@ -1,0 +1,138 @@
+categories:
+  Network > VPN:
+    default_priority: Medium
+    sla_hours: 4
+    assignment_group: Network
+    kb_ids:
+      - KB01
+    keywords:
+      - vpn
+      - disconnect
+      - disconnecting
+      - wifi
+      - wi-fi
+      - network
+      - tunnel
+
+  Account > Password:
+    default_priority: Medium
+    sla_hours: 2
+    assignment_group: Service Desk
+    kb_ids:
+      - KB02
+    keywords:
+      - password
+      - locked out
+      - account locked
+      - unlock
+      - reset
+      - otp
+      - login
+      - mailbox access
+
+  Email > Outlook:
+    default_priority: Medium
+    sla_hours: 4
+    assignment_group: Service Desk
+    kb_ids:
+      - KB03
+    keywords:
+      - outlook
+      - syncing
+      - sync
+      - email
+      - mailbox
+      - working offline
+
+  Software > New request:
+    default_priority: Low
+    sla_hours: 24
+    assignment_group: Software
+    kb_ids:
+      - KB04
+    keywords:
+      - install
+      - new software
+      - license
+      - self service
+      - request software
+      - application
+
+  Device > Performance:
+    default_priority: Medium
+    sla_hours: 8
+    assignment_group: Hardware
+    kb_ids:
+      - KB05
+    keywords:
+      - slow
+      - sluggish
+      - lag
+      - freeze
+      - cpu
+      - disk space
+      - laptop
+      - macbook
+      - mac
+      - device-management
+      - mdm
+      - build
+      - builds
+      - chal raha
+      - bahut slow
+      - kal se
+
+  Hardware > Damage:
+    default_priority: High
+    sla_hours: 2
+    assignment_group: Hardware
+    kb_ids:
+      - KB08
+    keywords:
+      - spill
+      - spilled
+      - coffee
+      - water
+      - liquid
+      - flickering
+      - cracked
+      - broken
+      - damage
+      - hardware
+
+  Printing:
+    default_priority: Low
+    sla_hours: 8
+    assignment_group: Hardware
+    kb_ids:
+      - KB06
+    keywords:
+      - printer
+      - print
+      - printing
+      - fl3-prn-01
+      - floor 3
+
+  Collaboration > Teams:
+    default_priority: Medium
+    sla_hours: 4
+    assignment_group: Software
+    kb_ids:
+      - KB07
+    keywords:
+      - teams is slow
+      - teams slow
+      - teams
+      - mic
+      - microphone
+      - audio
+      - headset
+      - meeting
+      - calls
+
+  Other:
+    default_priority: Low
+    sla_hours: 24
+    assignment_group: Service Desk
+    kb_ids: []
+    keywords: []

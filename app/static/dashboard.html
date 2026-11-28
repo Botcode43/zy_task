@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Helpdesk AI Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; }
+    .banners { padding: 8px 20px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .banner { padding: 6px 12px; border-radius: 6px; font-size: 13px; font-weight: 500; }
+    .banner.warn { background: rgba(245, 158, 11, 0.15); border: 1px solid var(--amber); color: #fcd34d; }
+    .banner.danger { background: rgba(239, 68, 68, 0.15); border: 1px solid var(--red); color: #fca5a5; }
+    .layout { display: grid; grid-template-columns: 360px 1fr; gap: 16px; padding: 16px 20px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    select, textarea, input, button { width: 100%; border-radius: 6px; border: 1px solid var(--border); background: #0f172a; color: var(--text); padding: 8px 10px; font-size: 13px; }
+    textarea { min-height: 90px; resize: vertical; margin-bottom: 10px; }
+    button { background: var(--accent); color: #0f172a; font-weight: 600; cursor: pointer; border: none; }
+    button:hover { opacity: 0.92; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stat { background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
+    .stat .val { font-size: 20px; font-weight: 700; }
+    .stat .lbl { font-size: 11px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tr.clickable:hover { background: rgba(56, 189, 248, 0.08); cursor: pointer; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .ANSWERED { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+    .ANSWERED_PARTIAL { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .TICKET_RAISED { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+    .TICKET_EXISTS { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
+    .REFUSED { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .reply-box { margin-top: 12px; padding: 10px; background: #0f172a; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; white-space: pre-wrap; }
+    .detail-panel { margin-top: 14px; padding: 12px; background: #0f172a; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+    pre { overflow-x: auto; background: #020617; padding: 8px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>IT Helpdesk AI Assistant</h1>
+    <span style="font-size:12px;color:var(--muted)">Code-gated safety • Masked logs</span>
+  </header>
+
+  <div class="banners" id="banners"></div>
+
+  <div class="layout">
+    <div class="card">
+      <h2 style="margin-top:0;font-size:15px;">Employee Chat</h2>
+      <div style="margin-bottom:10px;">
+        <label for="userSelect">Logged-in User (Session Identity)</label>
+        <select id="userSelect"></select>
+      </div>
+      <div>
+        <label for="messageInput">Message</label>
+        <textarea id="messageInput" placeholder="Describe your IT issue..."></textarea>
+      </div>
+      <button id="sendBtn" onclick="sendChat()">Send Message</button>
+      <div id="chatReply" class="reply-box" style="display:none;"></div>
+    </div>
+
+    <div>
+      <div class="stats" id="statsBar"></div>
+      <div class="card">
+        <h2 style="margin-top:0;font-size:15px;">Conversations</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>User</th>
+              <th>Masked Message</th>
+              <th>Outcome</th>
+              <th>Category</th>
+              <th>Priority</th>
+              <th>KB / Ticket</th>
+              <th>Conf</th>
+              <th>Degraded</th>
+            </tr>
+          </thead>
+          <tbody id="convBody"></tbody>
+        </table>
+        <div id="detailPanel" class="detail-panel" style="display:none;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function loadHealth() {
+      const res = await fetch('/api/health');
+      const data = await res.json();
+      const sel = document.getElementById('userSelect');
+      if (sel.options.length === 0) {
+        data.users.forEach(u => {
+          const opt = document.createElement('option');
+          opt.value = u;
+          opt.textContent = u === 'vikram.p' ? `${u} (unverified)` : u;
+          sel.appendChild(opt);
+        });
+      }
+      const banners = document.getElementById('banners');
+      banners.innerHTML = '';
+      if (data.degraded) {
+        banners.innerHTML += '<div class="banner warn">AI assistant degraded: running deterministic rule + extractive fallback</div>';
+      }
+      if (data.quarantined_kb && data.quarantined_kb.length) {
+        banners.innerHTML += `<div class="banner danger">${data.quarantined_kb.join(', ')} quarantined, needs human review</div>`;
+      }
+    }
+
+    async function loadConversations() {
+      const res = await fetch('/api/conversations');
+      const data = await res.json();
+      const s = data.stats || { total: 0, deflection_rate: 0, by_outcome: {} };
+      document.getElementById('statsBar').innerHTML = `
+        <div class="stat"><div class="val">${s.total}</div><div class="lbl">Total</div></div>
+        <div class="stat"><div class="val">${Math.round((s.deflection_rate || 0) * 100)}%</div><div class="lbl">Deflection Rate</div></div>
+        <div class="stat"><div class="val">${s.by_outcome.TICKET_RAISED || 0}</div><div class="lbl">Tickets Raised</div></div>
+        <div class="stat"><div class="val">${s.by_outcome.REFUSED || 0}</div><div class="lbl">Refused</div></div>
+      `;
+
+      const body = document.getElementById('convBody');
+      body.innerHTML = '';
+      data.conversations.forEach(c => {
+        const ref = [ ...(c.kb_ids || []), c.ticket_id ].filter(Boolean).join(', ') || '-';
+        const tr = document.createElement('tr');
+        tr.className = 'clickable';
+        tr.onclick = () => showDetail(c.id);
+        tr.innerHTML = `
+          <td>${(c.ts || '').slice(11, 19)}</td>
+          <td>${c.user}${c.user_verified ? '' : ' (unverified)'}</td>
+          <td>${escapeHtml(c.masked_message)}</td>
+          <td><span class="badge ${c.outcome}">${c.outcome}</span></td>
+          <td>${c.category}</td>
+          <td>${c.priority}</td>
+          <td>${ref}</td>
+          <td>${Number(c.confidence || 0).toFixed(2)}</td>
+          <td>${c.degraded ? 'Yes' : 'No'}</td>
+        `;
+        body.appendChild(tr);
+      });
+    }
+
+    async function showDetail(id) {
+      const res = await fetch(`/api/conversations/${id}`);
+      const c = await res.json();
+      const panel = document.getElementById('detailPanel');
+      panel.style.display = 'block';
+      panel.innerHTML = `
+        <strong>Conversation #${c.id} — ${c.user}</strong><br/>
+        <p><strong>Outcome:</strong> <span class="badge ${c.outcome}">${c.outcome}</span> | <strong>Reason codes:</strong> ${(c.reason_codes || []).join(', ')}</p>
+        <p><strong>Answer:</strong> ${escapeHtml(c.answer)}</p>
+        <p><strong>Audit Trail:</strong></p>
+        <pre>${escapeHtml(JSON.stringify(c.audit || [], null, 2))}</pre>
+      `;
+    }
+
+    async function sendChat() {
+      const user = document.getElementById('userSelect').value;
+      const message = document.getElementById('messageInput').value.trim();
+      if (!message) return;
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user, message })
+      });
+      const data = await res.json();
+      const box = document.getElementById('chatReply');
+      box.style.display = 'block';
+      box.innerHTML = `<strong>${data.outcome}</strong> (${data.category} • ${data.priority})\n${escapeHtml(data.answer)}\nReasons: ${(data.reason_codes || []).join(', ')}`;
+      document.getElementById('messageInput').value = '';
+      await loadConversations();
+      await loadHealth();
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    loadHealth();
+    loadConversations();
+  </script>
+</body>
+</html>

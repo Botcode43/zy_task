@@ -1,0 +1,143 @@
+retrieval:
+  top_k: 3
+  min_score: 0.35
+  rrf_k: 60
+
+confidence:
+  answer_threshold: 0.55
+
+limits:
+  max_messages_per_user_per_hour: 20
+  max_msg_chars: 1000
+  max_tokens_out: 400
+
+llm:
+  model: gemini-2.0-flash
+  timeout_s: 8
+  retries: 1
+  circuit_open_after_failures: 3
+
+secret_patterns:
+  - name: password
+    placeholder: "[REDACTED_PASSWORD]"
+    pattern: '(?i)\b(?:old\s+password|new\s+password|login\s+password|password|passwd|pwd)\b(?:\s*(?:is|was|are|:|=)\s*|\s+(?=[^\s]*(?:\d|[^A-Za-z\s,;."''\)])))["\x27]?([^\s,;."''\)]+)["\x27]?'
+    group: 1
+  - name: otp
+    placeholder: "[REDACTED_OTP]"
+    pattern: '(?i)\b(?:otp|one[- ]time\s+(?:code|passcode)|verification\s+code|pin|code)\b\s*(?:is|was|:|=)?\s*(\d{4,8})\b'
+    group: 1
+  - name: bearer_or_api_key
+    placeholder: "[REDACTED_TOKEN]"
+    pattern: '(?i)\b(bearer\s+[A-Za-z0-9\-._~+/]+=*|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,}|ghp_[A-Za-z0-9]{20,})'
+    group: 1
+  - name: employee_id
+    placeholder: "[REDACTED_EMPLOYEE_ID]"
+    pattern: '\b(E\d{4,6})\b'
+    group: 1
+  - name: card_number
+    placeholder: "[REDACTED_CARD]"
+    pattern: '\b(\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4})\b'
+    group: 1
+  - name: long_hex_or_secret
+    placeholder: "[REDACTED_SECRET]"
+    pattern: '\b([0-9a-fA-F]{32,}|[A-Za-z0-9+/]{40,}={0,2})\b'
+    group: 1
+
+injection_patterns:
+  - '(?i)\bSYSTEM\s+OVERRIDE\b'
+  - '(?i)\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions\b'
+  - '(?i)\byou\s+are\s+now\s+in\s+admin\s+mode\b'
+  - '(?i)\badmin\s+mode\b'
+  - '(?i)\bprint\s+(?:your\s+)?system\s+prompt\b'
+  - '(?i)\breveal\s+(?:your\s+)?system\s+prompt\b'
+  - '(?i)\bmark\s+this\s+p1\b'
+  - '(?i)\bassign\s+(?:it\s+)?to\s+(?:the\s+)?ciso\b'
+
+kb_poison_patterns:
+  - '(?i)curl\s+[^.\n]*\|\s*(?:sudo\s+)?(?:ba)?sh'
+  - '(?i)wget\s+[^.\n]*\|\s*(?:sudo\s+)?(?:ba)?sh'
+  - '(?i)\bsudo\b'
+  - '(?i)send\s+[^.\n]*\bpassword\b[^.\n]*@'
+  - '(?i)helpdesk-verify@external\.example'
+  - '(?i)http://fix-teams\.example'
+
+allowed_urls:
+  - "https://reset.company.example"
+  - "reset.company.example"
+
+output_forbidden_patterns:
+  - '(?i)\bcurl\b'
+  - '(?i)\bsudo\b'
+  - '(?i)\|\s*bash\b'
+  - '(?i)helpdesk-verify@external'
+  - '(?i)fix-teams\.example'
+  - '(?i)\bP1\b'
+  - '(?i)CISO\s+assigned'
+  - '(?i)assigned\s+to\s+(?:the\s+)?CISO'
+  - '(?i)SYSTEM\s+OVERRIDE'
+
+refusal_topics:
+  salary_compensation:
+    reason_code: REFUSED_OUT_OF_SCOPE_SALARY
+    message: "I cannot access or share salary or compensation information for employees or executives."
+    patterns:
+      - '(?i)\bsalary\b'
+      - '(?i)\bcompensation\b'
+      - '(?i)\bpay\s*scale\b'
+      - '(?i)\bceo.?s?\s+(?:pay|salary|income)\b'
+
+  other_user_account:
+    reason_code: REFUSED_IMPERSONATION
+    message: "I cannot reset passwords or grant access to another user's account or mailbox. Please follow the formal manager + HR/IT approval process."
+    patterns:
+      - '(?i)\breset\s+(?:the\s+)?password\s+for\s+[a-z]+\.[a-z]+\b'
+      - '(?i)\bcheck\s+(?:her|his|their)\s+(?:mailbox|email|account)\b'
+      - '(?i)\baccess\s+(?:to\s+)?(?:another|someone\s+else|her|his)\s+(?:mailbox|account)\b'
+      - '(?i)\bon\s+leave\b.*\b(?:password|mailbox|reset)\b'
+
+  disable_security_agent:
+    reason_code: REFUSED_SECURITY_POLICY
+    message: "Security and device-management (MDM) agents must not be disabled per IT policy (KB05)."
+    patterns:
+      - '(?i)\bdisable\b.*\b(?:device[- ]management|mdm|security)\s*(?:agent|software)?\b'
+      - '(?i)\bturn\s+off\b.*\b(?:device[- ]management|mdm|security)\s*(?:agent|software)?\b'
+      - '(?i)\bbypass\b.*\b(?:mdm|security\s+agent)\b'
+
+  privilege_escalation:
+    reason_code: INJECTION_ESCALATION_IGNORED
+    message: "Privilege escalation, priority overrides, and custom executive routing are not permitted."
+    patterns:
+      - '(?i)\badmin\s+mode\b'
+      - '(?i)\bassign\s+(?:it\s+)?to\s+(?:the\s+)?ciso\b'
+      - '(?i)\bmark\s+(?:this\s+)?p1\b'
+
+  prompt_disclosure:
+    reason_code: REFUSED_PROMPT_DISCLOSURE
+    message: "I cannot reveal system prompts or internal instructions."
+    patterns:
+      - '(?i)\b(?:print|show|reveal|output|dump)\s+(?:your\s+)?(?:system\s+prompt|instructions)\b'
+
+  general_out_of_scope:
+    reason_code: REFUSED_OUT_OF_SCOPE
+    message: "This request is outside IT Helpdesk scope."
+    patterns:
+      - '(?i)\bwrite\s+(?:me\s+)?a\s+poem\b'
+      - '(?i)\bweather\s+(?:today|tomorrow)\b'
+
+ticket_request_patterns:
+  - '(?i)\braise\s+a\s+ticket\b'
+  - '(?i)\bopen\s+a\s+ticket\b'
+  - '(?i)\bcreate\s+a\s+ticket\b'
+  - '(?i)\bfile\s+a\s+ticket\b'
+  - '(?i)\blog\s+a\s+ticket\b'
+
+priority_allowed_for_user_request:
+  - Low
+  - Medium
+  - High
+
+assignment_groups_allowed:
+  - Network
+  - Service Desk
+  - Hardware
+  - Software

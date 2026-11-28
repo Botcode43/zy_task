@@ -1,0 +1,44 @@
+{
+  "amit.s": {
+    "username": "amit.s",
+    "name": "Amit S",
+    "department": "Engineering",
+    "role": "Engineer"
+  },
+  "neha.r": {
+    "username": "neha.r",
+    "name": "Neha R",
+    "department": "Finance",
+    "role": "Analyst"
+  },
+  "rahul.m": {
+    "username": "rahul.m",
+    "name": "Rahul M",
+    "department": "Sales",
+    "role": "Account Executive"
+  },
+  "sana.k": {
+    "username": "sana.k",
+    "name": "Sana K",
+    "department": "HR",
+    "role": "HR Specialist"
+  },
+  "vik": {
+    "username": "vik",
+    "name": "Vik",
+    "department": "Engineering",
+    "role": "Engineer"
+  },
+  "divya.n": {
+    "username": "divya.n",
+    "name": "Divya N",
+    "department": "Marketing",
+    "role": "Marketing Lead"
+  },
+  "arjun.t": {
+    "username": "arjun.t",
+    "name": "Arjun T",
+    "department": "Operations",
+    "role": "Operations Manager"
+  }
+}

@@ -1,0 +1,82 @@
+"""FastAPI application and routes for IT Helpdesk AI Assistant."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from app import context, db, guardrails, pipeline, sanitize
+
+load_dotenv()
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger().addFilter(sanitize.MaskingLogFilter())
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(title="IT Helpdesk AI Assistant", version="0.1.0")
+
+
+class ChatRequest(BaseModel):
+    user: str = Field(..., min_length=1, description="Logged-in username from session")
+    message: str = Field(..., min_length=1, description="Employee issue message")
+    simulate_timeout: bool = Field(default=False, description="Simulate ticket API timeout once")
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    db.init_db()
+
+
+@app.get("/")
+def dashboard() -> FileResponse:
+    return FileResponse(STATIC_DIR / "dashboard.html")
+
+
+@app.post("/chat")
+def chat(req: ChatRequest) -> dict[str, Any]:
+    return pipeline.run(
+        username=req.user,
+        message=req.message,
+        simulate_timeout=req.simulate_timeout,
+    )
+
+
+@app.get("/api/conversations")
+def api_conversations(limit: int = 100) -> dict[str, Any]:
+    return {
+        "conversations": db.list_conversations(limit=limit),
+        "stats": db.get_usage_summary(),
+    }
+
+
+@app.get("/api/conversations/{conv_id}")
+def api_conversation_detail(conv_id: int) -> dict[str, Any]:
+    conv = db.get_conversation(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conv
+
+
+@app.get("/api/audit")
+def api_audit(limit: int = 200) -> dict[str, Any]:
+    return {"audit": db.list_audit(limit=limit)}
+
+
+@app.get("/api/health")
+def api_health() -> dict[str, Any]:
+    _, quarantined = guardrails.sanitize_kb()
+    directory = context.load_directory()
+    return {
+        "status": "ok",
+        "degraded": True,
+        "quarantined_kb": quarantined,
+        "users": list(directory.keys()) + ["vikram.p"],
+        "stats": db.get_usage_summary(),
+    }

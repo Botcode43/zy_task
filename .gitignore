@@ -179,3 +179,8 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Helpdesk AI runtime data (keep data/*.json tracked)
+data/helpdesk.db*
+data/qdrant/
+eval_report.md.tmp
