@@ -87,7 +87,11 @@ Session username (trusted) + raw message (untrusted)
 
 ### Dashboard Screenshot
 
-![IT Helpdesk AI Dashboard](docs/dashboard.png)
+<img width="1895" height="787" alt="image" src="https://github.com/user-attachments/assets/17494edb-cc5e-40b7-bcc4-6fc8d711ca7d" />
+
+
+<img width="1895" height="787" alt="image" src="https://github.com/user-attachments/assets/b58eac5c-6d86-4459-a9be-f948811c7b90" />
+
 
 ---
 
