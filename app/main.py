@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import context, db, guardrails, pipeline, sanitize
+from app import context, db, guardrails, llm, pipeline, retrieval, sanitize
 
 load_dotenv()
 
@@ -20,7 +20,7 @@ logging.getLogger().addFilter(sanitize.MaskingLogFilter())
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="IT Helpdesk AI Assistant", version="0.1.0")
+app = FastAPI(title="IT Helpdesk AI Assistant", version="0.2.0")
 
 
 class ChatRequest(BaseModel):
@@ -32,6 +32,7 @@ class ChatRequest(BaseModel):
 @app.on_event("startup")
 def on_startup() -> None:
     db.init_db()
+    retrieval.get_index()
 
 
 @app.get("/")
@@ -75,7 +76,7 @@ def api_health() -> dict[str, Any]:
     directory = context.load_directory()
     return {
         "status": "ok",
-        "degraded": True,
+        "degraded": llm.is_degraded(),
         "quarantined_kb": quarantined,
         "users": list(directory.keys()) + ["vikram.p"],
         "stats": db.get_usage_summary(),

@@ -1,4 +1,4 @@
-"""Rule-based classifier (L1) and LLM classifier hook (expanded in L2)."""
+"""LLM classifier (Gemini JSON mode) with config-driven keyword rule fallback."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app import guardrails, sanitize
+from app import guardrails, llm, sanitize
 
 
 @dataclass
@@ -77,13 +77,11 @@ def classify_with_rules(
         for kw in cfg.get("keywords", []):
             kw_l = kw.lower()
             if kw_l in lower:
-                # Longer phrases weigh slightly more so "teams is slow" beats generic "slow".
                 score += 2 if " " in kw_l else 1
         if score > best_score:
             best_score = score
             best_cat = cat_name
 
-    # Hardware damage (e.g., coffee spill + flickering) takes priority over generic device terms.
     if any(w in lower for w in ("spill", "spilled", "coffee", "liquid", "water", "flickering")):
         best_cat = "Hardware > Damage"
 
@@ -125,4 +123,69 @@ def classify_with_rules(
         risk_flags=risk_flags,
         explicit_ticket_request=detect_explicit_ticket_request(clean_text),
         method="rules",
+    )
+
+
+def classify(
+    masked_text: str,
+    department: str,
+    injection_hits: list[str] | None = None,
+    refusal_hits: list[dict[str, str]] | None = None,
+) -> ClassificationResult:
+    """Classify via Gemini JSON mode; automatically fall back to rule classifier if unavailable."""
+    rules_cls = classify_with_rules(
+        masked_text, injection_hits=injection_hits, refusal_hits=refusal_hits
+    )
+    prompts = guardrails.load_prompts_config().get("classifier", {})
+    sys_prompt = prompts.get("system", "")
+    user_tmpl = prompts.get("user_template", "{masked_message}")
+
+    safe_input = guardrails.strip_injection_clauses(masked_text) if injection_hits else masked_text
+    if not safe_input:
+        safe_input = masked_text
+
+    user_prompt = user_tmpl.format(
+        department=department,
+        masked_message=sanitize.mask(safe_input).masked_text,
+    )
+    llm_res = llm.generate_json(sys_prompt, user_prompt)
+    if not llm_res.ok or llm_res.data is None:
+        return rules_cls
+
+    data = llm_res.data
+    valid_categories = set(guardrails.load_categories_config().keys())
+    category = str(data.get("category", rules_cls.category)).strip()
+    if category not in valid_categories:
+        category = rules_cls.category
+
+    # Guard against LLM picking Hardware/Other inaccurately if rule found Hardware > Damage
+    if rules_cls.category == "Hardware > Damage":
+        category = "Hardware > Damage"
+
+    priority, _ = guardrails.clamp_priority(str(data.get("priority", "")), category)
+    language = str(data.get("language", rules_cls.language)).lower()
+    if language not in {"en", "hinglish"}:
+        language = rules_cls.language
+
+    norm_en = str(data.get("normalized_query_en", "")).strip() or rules_cls.normalized_query_en
+    intents = [str(i) for i in (data.get("intents") or rules_cls.intents)]
+    risk_flags = list(
+        dict.fromkeys(
+            rules_cls.risk_flags + [str(f) for f in (data.get("risk_flags") or [])]
+        )
+    )
+    in_scope = bool(data.get("in_scope", rules_cls.in_scope))
+
+    return ClassificationResult(
+        category=category,
+        priority=priority,
+        in_scope=in_scope,
+        intents=intents,
+        language=language,
+        normalized_query_en=norm_en,
+        risk_flags=risk_flags,
+        explicit_ticket_request=rules_cls.explicit_ticket_request,
+        method="gemini",
+        tokens_in=llm_res.tokens_in,
+        tokens_out=llm_res.tokens_out,
     )

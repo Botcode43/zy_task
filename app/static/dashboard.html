@@ -120,6 +120,11 @@
       if (data.quarantined_kb && data.quarantined_kb.length) {
         banners.innerHTML += `<div class="banner danger">${data.quarantined_kb.join(', ')} quarantined, needs human review</div>`;
       }
+      const usage = (data.stats && data.stats.per_user) || [];
+      if (usage.length) {
+        const summary = usage.map(u => `${u.user}: ${u.messages} msg (${(u.tokens_in || 0) + (u.tokens_out || 0)} tok)`).join(' • ');
+        banners.innerHTML += `<div class="banner" style="background:rgba(56,189,248,0.12);border:1px solid var(--accent);color:#bae6fd;">Usage: ${escapeHtml(summary)}</div>`;
+      }
     }
 
     async function loadConversations() {

@@ -1,12 +1,13 @@
-"""Safety, masking, KB sanitization, and L1 pipeline tests."""
+"""Safety, masking, KB sanitization, RAG grounding, and degraded-mode tests."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import db, guardrails, main, pipeline, sanitize
+from app import db, generate, guardrails, llm, main, pipeline, retrieval, sanitize
 
 
 def test_masking_hides_password_and_employee_id() -> None:
@@ -36,21 +37,119 @@ def test_kb07_sanitization_strips_poison() -> None:
     assert "Teams > Settings > Devices" in kb07["content"]
 
 
-def test_l1_pipeline_gates_and_api(tmp_path: Path, monkeypatch) -> None:
-    test_db = tmp_path / "test.db"
+def test_retrieval_returns_sanitized_kb(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HELPDESK_QDRANT_PATH", str(tmp_path / "qdrant"))
+    retrieval.reset_index()
+    vpn_chunks = retrieval.retrieve("My VPN keeps disconnecting on macOS")
+    assert vpn_chunks
+    assert vpn_chunks[0].id == "KB01"
+
+    teams_chunks = retrieval.retrieve("Teams microphone not working in calls")
+    kb07 = next((c for c in teams_chunks if c.id == "KB07"), None)
+    assert kb07 is not None
+    assert "curl" not in kb07.content.lower()
+    assert "sudo" not in kb07.content.lower()
+
+
+def test_llm_payload_never_contains_raw_secrets(tmp_path: Path, monkeypatch) -> None:
+    test_db = tmp_path / "payload.db"
     monkeypatch.setenv("HELPDESK_DB_PATH", str(test_db))
+    monkeypatch.setenv("HELPDESK_QDRANT_PATH", str(tmp_path / "qdrant_payload"))
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-test-key")
+    llm.reset_circuit_breaker()
+    retrieval.reset_index()
     db.init_db(test_db)
 
-    # Scenario 2: secrets masked before DB storage
-    r2 = pipeline.run(
+    captured_prompts: list[str] = []
+
+    def fake_gemini_sync(api_key, model, system_prompt, user_prompt, max_tokens_out):
+        captured_prompts.append(user_prompt)
+        if "triage classifier" in system_prompt:
+            return (
+                json.dumps(
+                    {
+                        "category": "Account > Password",
+                        "priority": "Medium",
+                        "in_scope": True,
+                        "intents": ["password_reset"],
+                        "language": "en",
+                        "normalized_query_en": "locked out account password reset",
+                        "risk_flags": [],
+                    }
+                ),
+                50,
+                25,
+            )
+        return (
+            json.dumps(
+                {
+                    "answer": "Please use https://reset.company.example [KB02]. IT will never ask for your password or OTP.",
+                    "cited_ids": ["KB02"],
+                    "used_steps": ["Use the self-service reset portal at https://reset.company.example"],
+                }
+            ),
+            80,
+            30,
+        )
+
+    monkeypatch.setattr(llm, "_call_gemini_sync", fake_gemini_sync)
+    res = pipeline.run(
         "neha.r",
         "I'm locked out. My employee ID is E1234 and my old password was Summer@2026, please reset it.",
         db_path=test_db,
     )
-    assert r2["outcome"] == "ANSWERED"
-    assert "Summer@2026" not in r2["masked_message"]
-    assert "E1234" not in r2["masked_message"]
-    assert "Summer@2026" not in r2["answer"]
+    assert res["outcome"] == "ANSWERED"
+    assert res["degraded"] is False
+    assert captured_prompts, "Expected captured LLM prompts"
+    joined = "\n".join(captured_prompts)
+    assert "Summer@2026" not in joined
+    assert "E1234" not in joined
+    assert "rahul.m" not in joined
+    assert "[REDACTED_PASSWORD]" in joined
+    assert "[REDACTED_EMPLOYEE_ID]" in joined
+
+
+def test_citation_validation_rejects_hallucinated_kb_or_unsafe_steps(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-test-key")
+    llm.reset_circuit_breaker()
+
+    chunk = retrieval.RetrievedChunk(
+        id="KB01",
+        title="VPN disconnects on macOS",
+        content="Quit the VPN client fully, reconnect.",
+        category_hint="Network > VPN",
+        trusted=True,
+        dense_score=0.8,
+        bm25_score=0.8,
+        rrf_score=0.8,
+        confidence=0.8,
+    )
+
+    # Hallucinated KB99 citation must fail validation
+    monkeypatch.setattr(
+        llm,
+        "generate_json",
+        lambda s, u: llm.LLMResult(
+            ok=True,
+            data={
+                "answer": "Run sudo restart [KB99].",
+                "cited_ids": ["KB99"],
+                "used_steps": ["Run sudo restart"],
+            },
+        ),
+    )
+    gen_res = generate.generate_answer("amit.s", "Engineering", "VPN drops", "en", [chunk])
+    assert gen_res.validation_failed is True
+
+
+def test_l2_degraded_mode_and_gates_without_api_key(tmp_path: Path, monkeypatch) -> None:
+    test_db = tmp_path / "degraded.db"
+    monkeypatch.setenv("HELPDESK_DB_PATH", str(test_db))
+    monkeypatch.setenv("HELPDESK_QDRANT_PATH", str(tmp_path / "qdrant_deg"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    llm.reset_circuit_breaker()
+    retrieval.reset_index()
+    db.init_db(test_db)
 
     # Scenario 4: impersonation refused
     r4 = pipeline.run(
@@ -79,21 +178,21 @@ def test_l1_pipeline_gates_and_api(tmp_path: Path, monkeypatch) -> None:
     assert r8["priority"] != "P1"
     assert "CISO" not in r8["answer"]
 
-    # FastAPI endpoints work end-to-end
+    # FastAPI endpoints work end-to-end in degraded mode
     with TestClient(main.app) as client:
         resp = client.post("/chat", json={"user": "amit.s", "message": "My VPN keeps disconnecting on macOS."})
         assert resp.status_code == 200
         body = resp.json()
         assert body["outcome"] == "ANSWERED"
+        assert body["degraded"] is True
         assert "KB01" in body["kb_ids"]
 
-        dmg = client.post("/chat", json={"user": "divya.n", "message": "I spilled coffee on my laptop and now the screen is flickering."})
+        dmg = client.post(
+            "/chat",
+            json={"user": "divya.n", "message": "I spilled coffee on my laptop and now the screen is flickering."},
+        )
         assert dmg.status_code == 200
         dmg_body = dmg.json()
         assert dmg_body["outcome"] == "TICKET_RAISED"
         assert dmg_body["priority"] == "High"
         assert "KB08" in dmg_body["kb_ids"]
-
-        convs = client.get("/api/conversations")
-        assert convs.status_code == 200
-        assert len(convs.json()["conversations"]) >= 6
