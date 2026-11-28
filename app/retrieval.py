@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from rank_bm25 import BM25Okapi
+try:
+    from rank_bm25 import BM25Okapi as _ExternalBM25
+except Exception:
+    _ExternalBM25 = None
 
 from app import guardrails, sanitize
 
@@ -51,13 +56,49 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
+class _SimpleBM25:
+    """Pure-Python BM25 fallback when rank_bm25/numpy is unavailable."""
+
+    def __init__(self, corpus: list[list[str]], k1: float = 1.5, b: float = 0.75) -> None:
+        self.corpus = corpus
+        self.k1 = k1
+        self.b = b
+        self.n = len(corpus)
+        self.avgdl = sum(len(d) for d in corpus) / max(1, self.n)
+        self.doc_freqs = [Counter(d) for d in corpus]
+        df: Counter[str] = Counter()
+        for freq in self.doc_freqs:
+            for term in freq:
+                df[term] += 1
+        self.idf = {
+            term: math.log(1 + (self.n - count + 0.5) / (count + 0.5))
+            for term, count in df.items()
+        }
+
+    def get_scores(self, query: list[str]) -> list[float]:
+        scores: list[float] = []
+        for idx, doc in enumerate(self.corpus):
+            dl = len(doc)
+            freq = self.doc_freqs[idx]
+            score = 0.0
+            for term in query:
+                if term not in freq:
+                    continue
+                tf = freq[term]
+                idf = self.idf.get(term, 0.0)
+                denom = tf + self.k1 * (1 - self.b + self.b * dl / max(1.0, self.avgdl))
+                score += idf * (tf * (self.k1 + 1)) / denom
+            scores.append(score)
+        return scores
+
+
 class HybridKBIndex:
     """Indexes sanitized KB articles into embedded Qdrant and in-memory BM25."""
 
     def __init__(self) -> None:
         self.articles: list[dict[str, Any]] = []
         self.quarantined_ids: list[str] = []
-        self.bm25: BM25Okapi | None = None
+        self.bm25: Any = None
         self.embedder: Any = None
         self.qdrant: Any = None
         self.dense_ready: bool = False
@@ -68,7 +109,7 @@ class HybridKBIndex:
         corpus_tokens = [
             _tokenize(f"{art['title']} {art['content']}") for art in self.articles
         ]
-        self.bm25 = BM25Okapi(corpus_tokens)
+        self.bm25 = _ExternalBM25(corpus_tokens) if _ExternalBM25 is not None else _SimpleBM25(corpus_tokens)
 
         try:
             from fastembed import TextEmbedding
@@ -206,6 +247,11 @@ def get_index() -> HybridKBIndex:
 
 def reset_index() -> None:
     global _INDEX
+    if _INDEX is not None and _INDEX.qdrant is not None:
+        try:
+            _INDEX.qdrant.close()
+        except Exception:
+            pass
     _INDEX = None
 
 

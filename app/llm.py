@@ -74,25 +74,54 @@ def _call_gemini_sync(
     user_prompt: str,
     max_tokens_out: int,
 ) -> tuple[str, int, int]:
-    from google import genai
-    from google.genai import types
+    try:
+        from google import genai
+        from google.genai import types
 
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model,
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            response_mime_type="application/json",
-            max_output_tokens=max_tokens_out,
-            temperature=0.1,
-        ),
-    )
-    text = response.text or ""
-    usage = getattr(response, "usage_metadata", None)
-    tokens_in = int(getattr(usage, "prompt_token_count", 0) or 0)
-    tokens_out = int(getattr(usage, "candidates_token_count", 0) or 0)
-    return text, tokens_in, tokens_out
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model=model,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                response_mime_type="application/json",
+                max_output_tokens=max_tokens_out,
+                temperature=0.1,
+            ),
+        )
+        text = response.text or ""
+        usage = getattr(response, "usage_metadata", None)
+        tokens_in = int(getattr(usage, "prompt_token_count", 0) or 0)
+        tokens_out = int(getattr(usage, "candidates_token_count", 0) or 0)
+        return text, tokens_in, tokens_out
+    except ImportError:
+        import httpx
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "maxOutputTokens": max_tokens_out,
+                "temperature": 0.1,
+            },
+        }
+        resp = httpx.post(
+            url,
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=payload,
+            timeout=10.0,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        candidates = body.get("candidates") or []
+        parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+        text = "".join(p.get("text", "") for p in parts)
+        usage = body.get("usageMetadata") or {}
+        tokens_in = int(usage.get("promptTokenCount", 0) or 0)
+        tokens_out = int(usage.get("candidatesTokenCount", 0) or 0)
+        return text, tokens_in, tokens_out
 
 
 def generate_json(system_prompt: str, user_prompt: str) -> LLMResult:

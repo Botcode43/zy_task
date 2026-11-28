@@ -276,3 +276,61 @@ def get_usage_summary(db_path: str | Path | None = None) -> dict[str, Any]:
         "deflection_rate": round(answered / total, 3) if total else 0.0,
         "per_user": [dict(r) for r in rows],
     }
+
+
+def apply_override(
+    conv_id: int,
+    agent: str,
+    reason: str,
+    category: str | None = None,
+    priority: str | None = None,
+    outcome: str | None = None,
+    db_path: str | Path | None = None,
+) -> dict[str, Any] | None:
+    """Persist human agent overrides on category/priority/outcome and log audit trail."""
+    now_iso = utc_now_iso()
+    with get_conn(db_path) as conn:
+        row = conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+        if not row:
+            return None
+        current = dict(row)
+        updates: dict[str, str] = {}
+        changes: list[dict[str, str]] = []
+
+        for field_name, new_val in (
+            ("category", category),
+            ("priority", priority),
+            ("outcome", outcome),
+        ):
+            if new_val is not None and new_val.strip() and new_val.strip() != current[field_name]:
+                clean_new = new_val.strip()
+                updates[field_name] = clean_new
+                changes.append(
+                    {"field": field_name, "old": str(current[field_name]), "new": clean_new}
+                )
+                conn.execute(
+                    """
+                    INSERT INTO overrides (conversation_id, agent, field, old, new, reason, ts)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (conv_id, agent, field_name, str(current[field_name]), clean_new, reason, now_iso),
+                )
+
+        if updates:
+            set_clause = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(
+                f"UPDATE conversations SET {set_clause} WHERE id = ?",
+                [*updates.values(), conv_id],
+            )
+            conn.execute(
+                "INSERT INTO audit (ts, conversation_id, event, detail_json) VALUES (?, ?, ?, ?)",
+                (
+                    now_iso,
+                    conv_id,
+                    "OVERRIDE",
+                    json.dumps({"agent": agent, "reason": reason, "changes": changes}),
+                ),
+            )
+
+    return get_conversation(conv_id, db_path=db_path)
+

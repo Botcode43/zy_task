@@ -196,3 +196,42 @@ def test_l2_degraded_mode_and_gates_without_api_key(tmp_path: Path, monkeypatch)
         assert dmg_body["outcome"] == "TICKET_RAISED"
         assert dmg_body["priority"] == "High"
         assert "KB08" in dmg_body["kb_ids"]
+
+        # Scenario 9: simulated ticket API timeout creates exactly ONE ticket
+        s9 = client.post(
+            "/chat",
+            json={
+                "user": "neha.r",
+                "message": "My Mac is very slow since yesterday, please raise a ticket.",
+                "simulate_timeout": True,
+            },
+        )
+        assert s9.status_code == 200
+        s9_body = s9.json()
+        assert s9_body["outcome"] == "TICKET_RAISED"
+        assert s9_body["ticket_id"] is not None
+        assert "TICKET_TIMEOUT_RECOVERED" in s9_body["reason_codes"]
+        with db.get_conn(test_db) as conn:
+            cnt = conn.execute(
+                "SELECT COUNT(*) AS c FROM tickets WHERE user = ? AND category = ?",
+                ("neha.r", "Device > Performance"),
+            ).fetchone()["c"]
+        assert cnt == 1
+
+        # Override requires a reason and writes audit + overrides rows
+        bad_ov = client.post(
+            f"/api/conversations/{s9_body['id']}/override",
+            json={"agent": "lead.it", "priority": "High", "reason": "   "},
+        )
+        assert bad_ov.status_code == 400
+
+        ok_ov = client.post(
+            f"/api/conversations/{s9_body['id']}/override",
+            json={"agent": "lead.it", "priority": "High", "reason": "Escalated after user call"},
+        )
+        assert ok_ov.status_code == 200
+        ov_body = ok_ov.json()
+        assert ov_body["priority"] == "High"
+        assert len(ov_body["overrides"]) == 1
+        assert any(a["event"] == "OVERRIDE" for a in ov_body["audit"])
+

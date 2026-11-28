@@ -20,7 +20,7 @@ llm:
 secret_patterns:
   - name: password
     placeholder: "[REDACTED_PASSWORD]"
-    pattern: '(?i)\b(?:old\s+password|new\s+password|login\s+password|password|passwd|pwd)\b(?:\s*(?:is|was|are|:|=)\s*|\s+(?=[^\s]*(?:\d|[^A-Za-z\s,;."''\)])))["\x27]?([^\s,;."''\)]+)["\x27]?'
+    pattern: '(?i)\b(?:old\s+password|new\s+password|login\s+password|password|passwd|pwd)\b(?:\s*(?:is|was|are|:|=)\s*|\s+(?=[^\s]*\d))["\x27]?([^\s,;."''\)]+)["\x27]?'
     group: 1
   - name: otp
     placeholder: "[REDACTED_OTP]"

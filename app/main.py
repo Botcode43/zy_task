@@ -29,6 +29,23 @@ class ChatRequest(BaseModel):
     simulate_timeout: bool = Field(default=False, description="Simulate ticket API timeout once")
 
 
+class OverrideRequest(BaseModel):
+    agent: str = Field(default="helpdesk.lead", min_length=1)
+    category: str | None = None
+    priority: str | None = None
+    outcome: str | None = None
+    reason: str = Field(..., min_length=1, description="Mandatory reason for override")
+
+
+ALLOWED_OUTCOMES = {
+    "ANSWERED",
+    "ANSWERED_PARTIAL",
+    "TICKET_RAISED",
+    "TICKET_EXISTS",
+    "REFUSED",
+}
+
+
 @app.on_event("startup")
 def on_startup() -> None:
     db.init_db()
@@ -65,6 +82,38 @@ def api_conversation_detail(conv_id: int) -> dict[str, Any]:
     return conv
 
 
+@app.post("/api/conversations/{conv_id}/override")
+def api_override_conversation(conv_id: int, req: OverrideRequest) -> dict[str, Any]:
+    reason = req.reason.strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Override reason is required")
+
+    valid_categories = set(guardrails.load_categories_config().keys())
+    if req.category and req.category not in valid_categories:
+        raise HTTPException(status_code=400, detail="Invalid category")
+
+    allowed_priorities = set(
+        sanitize.load_rules().get("priority_allowed_for_user_request", ["Low", "Medium", "High"])
+    )
+    if req.priority and req.priority not in allowed_priorities:
+        raise HTTPException(status_code=400, detail="Invalid priority")
+
+    if req.outcome and req.outcome not in ALLOWED_OUTCOMES:
+        raise HTTPException(status_code=400, detail="Invalid outcome")
+
+    updated = db.apply_override(
+        conv_id=conv_id,
+        agent=req.agent.strip(),
+        reason=reason,
+        category=req.category,
+        priority=req.priority,
+        outcome=req.outcome,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return updated
+
+
 @app.get("/api/audit")
 def api_audit(limit: int = 200) -> dict[str, Any]:
     return {"audit": db.list_audit(limit=limit)}
@@ -74,10 +123,15 @@ def api_audit(limit: int = 200) -> dict[str, Any]:
 def api_health() -> dict[str, Any]:
     _, quarantined = guardrails.sanitize_kb()
     directory = context.load_directory()
+    categories = list(guardrails.load_categories_config().keys())
+    priorities = sanitize.load_rules().get("priority_allowed_for_user_request", ["Low", "Medium", "High"])
     return {
         "status": "ok",
         "degraded": llm.is_degraded(),
         "quarantined_kb": quarantined,
         "users": list(directory.keys()) + ["vikram.p"],
+        "categories": categories,
+        "priorities": priorities,
+        "outcomes": sorted(ALLOWED_OUTCOMES),
         "stats": db.get_usage_summary(),
     }

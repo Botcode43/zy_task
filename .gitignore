@@ -181,6 +181,6 @@ cython_debug/
 .cursorindexingignore
 
 # Helpdesk AI runtime data (keep data/*.json tracked)
-data/helpdesk.db*
-data/qdrant/
+data/*.db*
+data/qdrant*/
 eval_report.md.tmp
